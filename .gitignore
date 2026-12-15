@@ -221,3 +221,14 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project additions
+.env.*
+.idea/
+.vscode/
+.DS_Store
+
+# Generated audio
+tts_output/
+*.wav
+*.pcm
