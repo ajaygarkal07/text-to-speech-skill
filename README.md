@@ -19,17 +19,27 @@ Run it from this folder. Start a new Claude Code session afterwards so the skill
 
 ## API key
 
-Get a key from OpenRouter, then either export it in your shell profile (`~/.zshrc`):
+The skill needs your own OpenRouter API key. Create one at https://openrouter.ai/settings/keys. The model is free, so no credits are needed to start.
+
+The first time you use the skill, Claude checks for a key. If there is none, Claude walks you through creating one and asks you to paste it. The key is saved to `~/.config/text-to-speech/.env`, readable only by your user account, and works from any folder.
+
+To keep the key out of the chat, save it yourself at a hidden prompt:
 
 ```bash
-export OPENROUTER_API_KEY="your-key"
+python3 scripts/text_to_speech.py --save-key
 ```
 
-or put `OPENROUTER_API_KEY=your-key` in a `.env` file in the folder where you use Claude. Never commit the key.
+The script looks for the key in this order:
+
+1. The `OPENROUTER_API_KEY` environment variable, for example exported in `~/.zshrc`.
+2. A `.env` file in the current folder.
+3. `~/.config/text-to-speech/.env`
+
+`python3 scripts/text_to_speech.py --check-key` tells you whether a key is set up, without printing it. Never commit the key.
 
 ## Privacy
 
-The text you convert is sent to OpenRouter and HeyGen to generate the audio. Free model variants can have different data policies from paid ones, so check OpenRouter's and HeyGen's terms before converting anything confidential. Your API key is only read from your environment or `.env` and is sent only to `openrouter.ai` over HTTPS.
+The text you convert is sent to OpenRouter and HeyGen to generate the audio. Free model variants can have different data policies from paid ones, so check OpenRouter's and HeyGen's terms before converting anything confidential. Your API key is only read from your environment or the `.env` files above, and is sent only to `openrouter.ai` over HTTPS. If you paste the key into Claude's chat, it stays in that conversation's history. Use `--save-key` if you'd rather avoid that, and consider setting a credit limit on the key.
 
 ## macOS certificate error
 

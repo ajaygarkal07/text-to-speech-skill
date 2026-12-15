@@ -13,11 +13,19 @@ Examples:
 
 Existing files are never overwritten unless --overwrite is given.
 
-API key: set OPENROUTER_API_KEY (or OPEN_ROUTER_KEY) in the environment,
-or in a .env file in the current folder.
+API key: looked up in this order:
+    1. OPENROUTER_API_KEY (or OPEN_ROUTER_KEY) in the environment
+    2. a .env file in the current folder
+    3. the user's key file, ~/.config/text-to-speech/.env
+
+Key setup (the key itself is never printed):
+    python3 text_to_speech.py --check-key             # exit 0 if a key is found, 3 if not
+    python3 text_to_speech.py --save-key              # type the key at a hidden prompt
+    python3 text_to_speech.py --save-key-file key.txt # read the key from a file
 """
 
 import argparse
+import getpass
 import json
 import os
 import re
@@ -35,6 +43,11 @@ MAX_CHARS = 10_000
 MAX_TEXT_FILE_BYTES = 1_000_000
 MAX_AUDIO_BYTES = 200 * 1024 * 1024
 KEY_NAMES = ("OPENROUTER_API_KEY", "OPEN_ROUTER_KEY")
+# Per-user key file: outside any project, so it works from every folder and
+# can't be committed to a repository by accident.
+USER_KEY_FILE = Path.home() / ".config" / "text-to-speech" / ".env"
+KEY_PATTERN = re.compile(r"sk-or-[A-Za-z0-9_-]{10,200}")
+NO_KEY_EXIT = 3
 
 # Raw PCM from HeyGen: 44.1 kHz, mono, 16-bit.
 SAMPLE_RATE = 44_100
@@ -94,18 +107,73 @@ def read_env_file(path: Path) -> dict:
     return values
 
 
-def get_api_key() -> str:
+def find_api_key() -> tuple[str, str] | None:
+    """Return (key, where it was found), or None."""
     for name in KEY_NAMES:
         if os.environ.get(name):
-            return os.environ[name]
-    env_values = read_env_file(Path.cwd() / ".env")
-    for name in KEY_NAMES:
-        if env_values.get(name):
-            return env_values[name]
-    fail(
-        "No OpenRouter API key found. Set OPENROUTER_API_KEY in your environment "
-        "or in a .env file in the current folder."
+            return os.environ[name], f"environment variable {name}"
+    for path in (Path.cwd() / ".env", USER_KEY_FILE):
+        env_values = read_env_file(path)
+        for name in KEY_NAMES:
+            if env_values.get(name):
+                return env_values[name], str(path)
+    return None
+
+
+def get_api_key() -> str:
+    found = find_api_key()
+    if found:
+        return found[0]
+    print(
+        "Error: No OpenRouter API key found. Run with --save-key to store one, or set "
+        "OPENROUTER_API_KEY in your environment.",
+        file=sys.stderr,
     )
+    sys.exit(NO_KEY_EXIT)
+
+
+def check_key() -> None:
+    found = find_api_key()
+    if not found:
+        print("No OpenRouter API key found.")
+        sys.exit(NO_KEY_EXIT)
+    print(f"API key found in {found[1]}.")
+
+
+def clean_key(raw: str) -> str:
+    """Accept the key alone, quoted, or as a NAME=value line; never echo it back."""
+    key = raw.strip()
+    if "=" in key and not key.startswith("sk-"):
+        key = key.split("=", 1)[1].strip()
+    key = key.strip("'\"").strip()
+    if not KEY_PATTERN.fullmatch(key):
+        fail(
+            "That doesn't look like an OpenRouter API key. Keys start with 'sk-or-' "
+            "and have no spaces."
+        )
+    return key
+
+
+def save_key(key: str) -> None:
+    USER_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(USER_KEY_FILE.parent, 0o700)
+    # Created readable by the user only (0600), and the mode is reset if it existed.
+    fd = os.open(USER_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as key_file:
+        key_file.write(f"OPENROUTER_API_KEY={key}\n")
+    os.chmod(USER_KEY_FILE, 0o600)
+    print(f"API key saved to {USER_KEY_FILE} (readable only by you).")
+
+
+def read_key_file(source: str) -> str:
+    path = Path(source).expanduser()
+    if not path.is_file():
+        fail(f"Key file not found: {path}")
+    with path.open("rb") as key_file:
+        data = key_file.read(4097)
+    if len(data) > 4096:
+        fail("Key file is too large to hold just an API key.")
+    return data.decode("utf-8", errors="replace")
 
 
 def read_text_file(source: str) -> str:
@@ -192,6 +260,11 @@ def request_speech(text: str, voice_id: str, api_key: str, language: str | None)
             body = json.loads(body)["error"]["message"]
         except (ValueError, KeyError, TypeError):
             pass
+        if error.code == 401:
+            fail(
+                f"OpenRouter rejected the API key (401: {body}). It may be wrong, disabled "
+                "or deleted. Save a new key with --save-key."
+            )
         fail(f"OpenRouter returned {error.code}: {body}")
     except urllib.error.URLError as error:
         if isinstance(error.reason, ssl.SSLCertVerificationError):
@@ -246,7 +319,30 @@ def main() -> None:
     parser.add_argument("--output", help="Output .wav path (default: ./tts_output/...)")
     parser.add_argument("--overwrite", action="store_true", help="Replace the output file if it exists")
     parser.add_argument("--list-voices", action="store_true", help="Show available voices")
+    key_setup = parser.add_mutually_exclusive_group()
+    key_setup.add_argument(
+        "--check-key", action="store_true",
+        help=f"Say whether an API key is set up (exit {NO_KEY_EXIT} if not); never prints the key",
+    )
+    key_setup.add_argument(
+        "--save-key", action="store_true",
+        help=f"Type your OpenRouter API key at a hidden prompt and save it to {USER_KEY_FILE}",
+    )
+    key_setup.add_argument(
+        "--save-key-file", metavar="PATH",
+        help=f"Read your OpenRouter API key from a file and save it to {USER_KEY_FILE}",
+    )
     args = parser.parse_args()
+
+    if args.check_key:
+        check_key()
+        return
+    if args.save_key:
+        save_key(clean_key(getpass.getpass("Paste your OpenRouter API key (hidden): ")))
+        return
+    if args.save_key_file:
+        save_key(clean_key(read_key_file(args.save_key_file)))
+        return
 
     if args.list_voices:
         for name, voice in VOICES.items():
