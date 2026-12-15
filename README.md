@@ -43,7 +43,9 @@ The text you convert is sent to OpenRouter and HeyGen to generate the audio. Fre
 
 ## macOS certificate error
 
-If you see "SSL certificate check failed" and your Python is from python.org, run `Install Certificates.command` in your Python folder under `/Applications` once. Installing `certifi` in the Python that runs the script also fixes it.
+Python from python.org on macOS comes with no certificates until you run `Install Certificates.command`. The script handles this itself: it uses `certifi` if installed, then Python's own certificates, then the operating system's certificate file (`/etc/ssl/cert.pem` on macOS, or the standard file on Linux), so nothing needs to be installed.
+
+If you still see "SSL certificate check failed", run `Install Certificates.command` in your Python folder under `/Applications` once, or install `certifi` in the Python that runs the script.
 
 ## Use
 

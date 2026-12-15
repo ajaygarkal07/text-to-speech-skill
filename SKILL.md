@@ -97,7 +97,7 @@ On success the script prints the absolute path of the saved `.wav` file. By defa
 - If the script fails, show the user its error message. Common causes:
   - **No API key (exit 3):** follow "Setting up a key" in step 1.
   - **401, key rejected:** the key is wrong, disabled or deleted. Tell the user, and offer to set up a new key as in step 1. Saving a new key replaces the old one.
-  - **"SSL certificate check failed":** common with Python from python.org on macOS. Tell the user to run `Install Certificates.command` in their Python folder under `/Applications` once, or to `pip install certifi`.
+  - **"SSL certificate check failed":** the script already tries `certifi`, then Python's own certificates, then the operating system's certificate file, so this is rare. Don't work around it yourself: no installing packages, changing the user's Python, or setting certificate variables. Show the error and tell the user the fix: on macOS with Python from python.org, run `Install Certificates.command` in their Python folder under `/Applications` once, or `pip install certifi`.
   - **"does not support the detected language":** short texts can be detected as the wrong language (for example Marathi). Retry with `--language hi`.
   - **Other 400 errors:** often an invalid emotion tag. Retry without the tag and tell the user.
   - **402 or 429:** no credits or rate limited. Tell the user; don't retry in a loop.

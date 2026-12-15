@@ -208,15 +208,44 @@ def build_input(text: str, emotion: str | None) -> str:
     return text
 
 
+# Standard certificate files shipped by operating systems, used only when Python
+# itself has no certificates (as with python.org builds on macOS until
+# "Install Certificates.command" is run). Windows uses its own certificate store.
+SYSTEM_CA_FILES = (
+    "/etc/ssl/cert.pem",                    # macOS, Alpine, Arch
+    "/etc/ssl/certs/ca-certificates.crt",   # Debian, Ubuntu
+    "/etc/pki/tls/certs/ca-bundle.crt",     # Fedora, RHEL, CentOS
+    "/etc/ssl/ca-bundle.pem",               # openSUSE
+)
+
+
 def ssl_context() -> ssl.SSLContext:
-    # Prefer certifi's certificates when installed: python.org builds on macOS
-    # often have no system certificates until "Install Certificates.command" is run.
+    # 1. certifi's certificates, when installed.
     try:
         import certifi
 
         return ssl.create_default_context(cafile=certifi.where())
     except ImportError:
-        return ssl.create_default_context()
+        pass
+
+    # 2. Python's own defaults; this also honors SSL_CERT_FILE and SSL_CERT_DIR.
+    context = ssl.create_default_context()
+    if (
+        context.cert_store_stats()["x509_ca"]
+        or os.environ.get("SSL_CERT_FILE")
+        or os.environ.get("SSL_CERT_DIR")
+        or sys.platform == "win32"
+    ):
+        return context
+
+    # 3. Python found no certificates: use the operating system's certificate file.
+    for path in SYSTEM_CA_FILES:
+        if os.path.isfile(path):
+            try:
+                return ssl.create_default_context(cafile=path)
+            except (ssl.SSLError, OSError):
+                continue
+    return context
 
 
 def check_language(language: str | None) -> str | None:
